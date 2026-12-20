@@ -1,0 +1,9 @@
+# Repositório público: só sobe o que o app precisa. Todo o resto (PLANO.md, teste.xlsx, layouts/, entrega/) fica fora.
+*
+!.gitignore
+!index.html
+!*.js
+!manifest.json
+!icone-*.png
+!fontes/
+!fontes/*.woff2
