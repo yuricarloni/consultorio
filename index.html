@@ -63,6 +63,7 @@ main.tres .centro{padding:calc(40px*var(--esp) + 12px) clamp(20px,3vw,40px) 60px
 /* ----- texto ----- */
 h1{font:400 var(--titulo)/1.08 var(--display),sans-serif;letter-spacing:-.02em;margin:0}
 h2{font:400 21px/1.2 var(--display),sans-serif;letter-spacing:-.01em;margin:calc(40px*var(--esp) + 10px) 0 10px}
+a{color:inherit}
 p{margin:6px 0}.leve{color:var(--apagado)}
 .topo,.linha{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
 .acoes{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
@@ -199,6 +200,7 @@ main>*,main.tres>*>*{animation:sobe .6s cubic-bezier(.16,1,.3,1)}
 <script src="cofre.js"></script>
 <script src="planilha.js"></script>
 <script src="financeiro.js"></script>
+<script src="recibos.js"></script>
 <script>
 (function(){
 var TECNICAS=['Psicoeducação','Registro de pensamentos','Reestruturação cognitiva','Ativação comportamental','Exposição gradual','Resolução de problemas','Relaxamento e respiração','Prevenção de recaída'];
@@ -541,23 +543,29 @@ function cadastro(p){
   falta=el('input',{type:'checkbox',id:'pg-falta',checked:!!pg.cobraFalta}),
   boxVenc=el('div',{className:'campo'},el('label',{'for':'pg-venc'},'Dia do vencimento'),venc),
   boxFalta=el('label',{className:'check'},falta,' Cobrar falta sem aviso'),
-  rotValor=el('label',{'for':'pg-valor'},''),erroPg=el('p',{className:'erro',role:'alert'});
+  rotValor=el('label',{'for':'pg-valor'},''),erroPg=el('p',{className:'erro',role:'alert'}),erroCpf=el('p',{className:'erro',role:'alert'});
  function ajustar(){var m=modo.value==='mensal';boxVenc.hidden=m?false:true;boxFalta.hidden=m;rotValor.textContent=m?'Valor por mês (R$)':'Valor por sessão (R$)'}
  modo.onchange=ajustar;ajustar();
  var f=el('form',{},campo('nome','Nome',{required:true,autocomplete:'off'}),
   el('div',{className:'duo'},campo('nascimento','Data de nascimento',{type:'date'}),campo('telefone','Telefone',{type:'tel',autocomplete:'off'})),
   campo('emergencia','Contato de emergência',{autocomplete:'off',placeholder:'Nome e telefone'}),
+  el('div',{className:'duo'},campo('cpf','CPF do paciente',{inputMode:'numeric',autocomplete:'off'}),campo('cpfPagador','CPF de quem paga',{inputMode:'numeric',autocomplete:'off',placeholder:'Só se for outra pessoa'})),
+  el('p',{className:'dica'},'Usados só nos recibos da Receita. Não aparecem no prontuário nem na planilha.'),erroCpf,
   el('h2',{},'Pagamento'),el('p',{className:'dica'},'Usado só no Financeiro, não aparece no prontuário. Deixe o valor em branco para combinar depois.'),
   el('div',{className:'duo'},el('div',{className:'campo'},el('label',{'for':'pg-modo'},'Como cobra'),modo),el('div',{className:'campo'},rotValor,valor)),
   el('div',{className:'trio'},el('div',{className:'campo'},el('label',{'for':'pg-qtd'},'Sessões por mês'),qtd),el('div',{className:'campo'},el('label',{'for':'pg-forma'},'Forma de pagamento'),forma),boxVenc),
   boxFalta,erroPg,
   el('div',{className:'linha'},el('button',{type:'button',onclick:function(){novo?pacientes():paciente(p)}},'Cancelar'),el('button',{className:'forte'},novo?'Cadastrar':'Salvar')));
  f.onsubmit=function(e){e.preventDefault();
+  erroCpf.textContent=erroPg.textContent='';
+  var ruim=['cpf','cpfPagador'].find(function(k){return $(k).value.trim()&&!Recibos.cpfValido($(k).value)});
+  if(ruim){erroCpf.textContent='Esse CPF não confere. Veja se algum número foi trocado.';$(ruim).focus();return}
   var v=valor.value.trim()?Financeiro.centavos(valor.value):0;
   if(v===null){erroPg.textContent='Valor não entendido. Escreva assim: 150 ou 150,00.';valor.focus();return}
   var dv=Math.min(31,Math.max(1,parseInt(venc.value,10)||10)),dq=Math.max(1,parseInt(qtd.value,10)||4);
   p.pagamento=v?{modo:modo.value,valor:v,sessoesMes:dq,forma:forma.value,vencimento:dv,cobraFalta:falta.checked}:null;
   ['nome','nascimento','telefone','emergencia'].forEach(function(k){p[k]=$(k).value.trim()});
+  ['cpf','cpfPagador'].forEach(function(k){p[k]=Recibos.formatarCpf($(k).value)});
   if(novo){p.id=novoId();p.desde=iso(new Date());p.ficha=null;p.encerrado=null;D.pacientes.push(p)}
   salvar();paciente(p,novo?'Paciente cadastrado. Próximo passo: a ficha inicial, depois da primeira sessão.':'Dados salvos.')};
  tela.append(el('h1',{},novo?'Novo paciente':'Editar dados'),f);$('nome').focus();
@@ -687,7 +695,7 @@ function financeiro(recado){
  var m=F.meses([mes],cobs,R,D.despesas)[0];
  var atrasadas=cobs.filter(function(c){return sit(c)==='atrasado'}),totAtraso=atrasadas.reduce(function(t,c){return t+F.restante(c,R)},0);
  function mudarMes(n){mesFin=new Date(mesFin.getFullYear(),mesFin.getMonth()+n,1);financeiro()}
- tela.append(recadoEl(recado),el('div',{className:'topo'},el('h1',{},'Financeiro'),el('button',{className:'forte',onclick:function(){formDespesa.hidden=false;$('d-desc').focus()}},'Lançar despesa')),
+ tela.append(recadoEl(recado),el('div',{className:'topo'},el('h1',{},'Financeiro'),el('div',{className:'acoes'},el('button',{onclick:function(){anoRec=null;recibos()}},'Recibos da Receita'),el('button',{className:'forte',onclick:function(){formDespesa.hidden=false;$('d-desc').focus()}},'Lançar despesa'))),
   el('div',{className:'linha',style:'margin-top:14px'},el('div',{className:'acoes'},
    el('button',{'aria-label':'Mês anterior',onclick:function(){mudarMes(-1)}},'‹ Anterior'),
    el('button',{onclick:function(){mesFin=null;financeiro()}},'Este mês'),
@@ -724,7 +732,8 @@ function financeiro(recado){
  var doMes=R.filter(function(r){return r.data.slice(0,7)===mes}).sort(function(a,b){return a.data<b.data?-1:1});
  tela.append(el('h2',{},'Recebidos'),doMes.length?el('ul',{},doMes.map(function(r){var p=pac(r.pacienteId);
   return el('li',{},el('span',{className:'hora'},curta(deIso(r.data)).slice(0,5)),el('span',{className:'quem'},p?p.nome:'(paciente removido)',el('small',{},(r.descricao||'')+(r.forma?' · '+r.forma:'')+(r.desconto?' · desconto '+F.reais(r.desconto):''))),
-   el('span',{className:'valor'},F.reais(r.valor)),el('span',{className:'acoes'},el('button',{onclick:function(){D.recebimentos=D.recebimentos.filter(function(x){return x!==r});R=D.recebimentos;salvar();financeiro('Recebimento desfeito: voltou para "A receber".')}},'Desfazer')))})):el('p',{className:'leve'},'Nenhum recebimento neste mês.'));
+   el('span',{className:'valor'},F.reais(r.valor)),el('span',{className:'acoes'},el('button',{onclick:function(){if(r.recibo&&!confirm('Este pagamento já entrou num recibo da Receita. Se o recibo foi emitido, cancele-o também no Carnê-Leão. Desfazer mesmo assim?'))return;
+    D.recebimentos=D.recebimentos.filter(function(x){return x!==r});R=D.recebimentos;salvar();financeiro('Recebimento desfeito: voltou para "A receber".')}},'Desfazer')))})):el('p',{className:'leve'},'Nenhum recebimento neste mês.'));
  // despesas do mês
  var desp=D.despesas.filter(function(d){return d.data.slice(0,7)===mes}).sort(function(a,b){return a.data<b.data?-1:1});
  tela.append(el('h2',{},'Despesas'),desp.length?el('ul',{},desp.map(function(d){
@@ -766,6 +775,75 @@ function abrirBaixa(c){
   financeiro((v?'Recebido '+F.reais(v):'Desconto de '+F.reais(d))+(v&&d?' com desconto de '+F.reais(d):'')+' de '+(p?p.nome:'paciente')+(sobra>0?'. Ainda falta '+F.reais(sobra)+'.':'. Cobrança quitada.'))};
  dlgB.addEventListener('close',function(){dlgB.remove()});
  dlgB.append(f);document.body.append(dlgB);conta();dlgB.showModal();val.select();
+}
+/* ---------- Recibos do Receita Saúde em lote (arquivo montado em recibos.js) ----------
+   r.recibo = {em, lote}: o pagamento já entrou num arquivo (lote) ou foi marcado à mão como já emitido (sem lote). */
+var anoRec=null;
+function recibos(recado){
+ quadro(recibos);
+ var F=Financeiro,agora=new Date(),ps=D.psicologa;
+ if(!anoRec)anoRec=Recibos.anoInicial(D.recebimentos,D.pacientes,agora);
+ var g=Recibos.separar(D.recebimentos,D.pacientes,anoRec),marcados=g.prontos.slice();
+ function mudarAno(n){anoRec+=n;recibos()}
+ function voltar(l,msg){l.forEach(function(r){delete r.recibo});salvar();recibos(msg)}
+ function linhaRec(r,antes,depois){var p=pac(r.pacienteId);
+  return el('li',{},antes,el('span',{className:'hora'},curta(deIso(r.data)).slice(0,5)),el('span',{className:'quem'},p?p.nome:'(paciente removido)',el('small',{},r.descricao||'')),
+   el('span',{className:'valor'},F.reais(r.valor)),el('span',{className:'acoes'},depois))}
+ tela.append(recadoEl(recado),el('div',{className:'topo'},el('h1',{},'Recibos da Receita'),el('button',{onclick:function(){financeiro()}},'Voltar ao Financeiro')),
+  el('p',{className:'leve'},'Junta os pagamentos recebidos num arquivo só, para importar no Carnê-Leão Web e emitir os recibos do Receita Saúde de uma vez. Vale para quem atende como pessoa física.'),
+  el('div',{className:'linha',style:'margin-top:14px'},el('div',{className:'acoes'},el('button',{'aria-label':'Ano anterior',onclick:function(){mudarAno(-1)}},'‹ '+(anoRec-1)),
+   anoRec<agora.getFullYear()?el('button',{'aria-label':'Próximo ano',onclick:function(){mudarAno(1)}},(anoRec+1)+' ›'):null),el('strong',{},'Pagamentos de '+anoRec)));
+ // CPF da psicóloga: pedido uma vez, aqui, porque só o recibo usa
+ if(!Recibos.cpfValido(ps.cpf)){
+  var cpf=el('input',{id:'r-cpf',inputMode:'numeric',required:true,autocomplete:'off'}),erroC=el('p',{className:'erro',role:'alert'});
+  var fc=el('form',{className:'caixa'},el('label',{'for':'r-cpf'},'Seu CPF'),el('p',{className:'dica'},'O mesmo que você usa para entrar no gov.br. Fica guardado com os outros dados, cifrado.'),cpf,erroC,el('button',{className:'forte'},'Salvar CPF'));
+  fc.onsubmit=function(e){e.preventDefault();if(!Recibos.cpfValido(cpf.value)){erroC.textContent='Esse CPF não confere. Veja se algum número foi trocado.';cpf.focus();return}
+   ps.cpf=Recibos.formatarCpf(cpf.value);salvar();recibos('CPF salvo.')};
+  tela.append(fc);
+ }else tela.append(el('p',{className:'acoes'},el('span',{},'Seu CPF: '+ps.cpf),el('button',{onclick:function(){ps.cpf='';salvar();recibos()}},'Trocar')));
+ if(g.semCpf.length){
+  var faltam=[];g.semCpf.forEach(function(r){var p=pac(r.pacienteId);if(p&&faltam.indexOf(p)<0)faltam.push(p)});
+  tela.append(el('div',{className:'alerta'},el('strong',{},plural(g.semCpf.length,'pagamento está','pagamentos estão')+' fora do arquivo'),el('p',{},'Falta o CPF no cadastro:'),
+   el('div',{className:'acoes'},faltam.map(function(p){return el('button',{onclick:function(){cadastro(p)}},p.nome)}))));
+ }
+ // a emitir: tudo marcado, dá para tirar um a um
+ var total=el('p',{role:'status'}),erro=el('p',{className:'erro',role:'alert'}),bt=el('button',{className:'forte',onclick:gerar},'Gerar arquivo');
+ function conta(){total.textContent=plural(marcados.length,'recibo','recibos')+', total de '+F.reais(marcados.reduce(function(t,r){return t+r.valor},0));bt.disabled=!marcados.length}
+ function gerar(){
+  var bytes,lista=g.prontos.filter(function(r){return marcados.indexOf(r)>=0});
+  try{bytes=Recibos.arquivo(lista,D.pacientes,ps.cpf)}catch(e){erro.textContent=e.message;return}
+  var lote=novoId();lista.forEach(function(r){r.recibo={em:iso(new Date()),lote:lote}});
+  baixar(bytes,'text/csv','recibos-'+anoRec+'-'+iso(new Date())+'.csv');salvar();
+  recibos('Arquivo baixado (pasta Downloads). Os recibos ainda não foram emitidos: siga os passos em "Como importar".');
+ }
+ tela.append(el('h2',{},'A emitir'));
+ if(g.prontos.length){
+  var caixas=[];
+  tela.append(el('p',{className:'dica'},'Desmarque o que não vai neste arquivo. Se um pagamento já tem recibo na Receita, clique em "Já tem recibo" para não emitir duas vezes.'),
+   el('div',{className:'acoes'},el('button',{onclick:function(){marcar(true)}},'Marcar todos'),el('button',{onclick:function(){marcar(false)}},'Desmarcar todos')),
+   el('ul',{style:'margin-top:10px'},g.prontos.map(function(r){
+    var p=pac(r.pacienteId),c=el('input',{type:'checkbox',checked:true,'aria-label':'Incluir '+p.nome+', '+curta(deIso(r.data)),style:'width:22px;min-height:22px;flex:none;accent-color:var(--tinta)',
+     onchange:function(){var i=marcados.indexOf(r);if(c.checked&&i<0)marcados.push(r);if(!c.checked&&i>=0)marcados.splice(i,1);conta()}});
+    caixas.push(c);
+    return linhaRec(r,c,el('button',{onclick:function(){r.recibo={em:iso(new Date())};salvar();recibos('Marcado como já emitido.')}},'Já tem recibo'))})),
+   total,erro,bt);
+  conta();
+ }else tela.append(el('p',{className:'leve'},'Nenhum pagamento de '+anoRec+' pronto para o arquivo.'));
+ function marcar(sim){caixas.forEach(function(c){c.checked=sim});marcados=sim?g.prontos.slice():[];conta()}
+ if(g.feitos.length){
+  var ult=g.feitos.reduce(function(m,r){return r.recibo.lote&&(!m||r.recibo.lote>m)?r.recibo.lote:m},null),doLote=g.feitos.filter(function(r){return ult&&r.recibo.lote===ult});
+  if(doLote.length)tela.append(el('div',{className:'lembrete'},el('p',{},'Último arquivo: '+plural(doLote.length,'recibo','recibos')+', gerado em '+curta(deIso(doLote[0].recibo.em))+'. Se a Receita apontou erro e você não importou, desfaça para gerar de novo.'),
+   el('button',{onclick:function(){if(confirm('Só desfaça se este arquivo NÃO foi importado na Receita. Se foi, os recibos sairiam em dobro. Desfazer?'))voltar(doLote,'Arquivo desfeito: os pagamentos voltaram para "A emitir".')}},'Desfazer último arquivo')));
+  tela.append(el('details',{style:'margin-top:18px'},el('summary',{},'Já em arquivo ou emitidos ('+g.feitos.length+')'),el('ul',{},g.feitos.map(function(r){
+   return linhaRec(r,null,el('button',{onclick:function(){if(confirm('Se este recibo já foi emitido na Receita, ele sairia em dobro. Voltar para "A emitir"?'))voltar([r],'Pagamento de volta em "A emitir".')}},'Voltar'))}))));
+ }
+ tela.append(el('h2',{},'Como importar'),el('ol',{},
+  el('li',{style:'display:list-item;border:0;padding:4px 0'},'Entre no ',el('a',{href:'https://cav.receita.fazenda.gov.br/',target:'_blank',rel:'noopener'},'e-CAC'),' com a sua conta gov.br, nível prata ou ouro.'),
+  ['Abra o Carnê-Leão Web de '+anoRec+' e confira se o seu cadastro tem a profissão e o CRP.','Em Escrituração, clique em Importar Escrituração, escolha o arquivo e clique em Analisar Arquivo.',
+   'Sem erros, clique em Importar. É aí que os recibos são emitidos.','Baixe a relação de recibos e confira.'].map(function(t){return el('li',{style:'display:list-item;border:0;padding:4px 0'},t)})),
+  el('div',{className:'alerta'},el('strong',{},'Na primeira vez, importe um recibo só. '),'Recibo com erro pode ser cancelado em até 10 dias. Os recibos de um ano podem ser emitidos até o fim de fevereiro do ano seguinte.'),
+  el('p',{className:'leve'},'O arquivo baixado tem CPFs e não tem senha: apague-o depois de importar.'));
+ if(recado)focarTitulo();
 }
 function svgEl(tag,at){var e=document.createElementNS('http://www.w3.org/2000/svg',tag);for(var k in at)e.setAttribute(k,at[k]);return e}
 // Entradas sobem e despesas descem da linha do zero: a posição separa as duas, não só a cor
