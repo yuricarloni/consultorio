@@ -545,6 +545,12 @@ function cadastro(p){
   boxFalta=el('label',{className:'check'},falta,' Cobrar falta sem aviso'),
   rotValor=el('label',{'for':'pg-valor'},''),erroPg=el('p',{className:'erro',role:'alert'}),erroCpf=el('p',{className:'erro',role:'alert'});
  function ajustar(){var m=modo.value==='mensal';boxVenc.hidden=m?false:true;boxFalta.hidden=m;rotValor.textContent=m?'Valor por mês (R$)':'Valor por sessão (R$)'}
+ // reajuste: só aparece quando muda algo que afeta cobrança; o que é anterior a esse dia fica como estava
+ var vale=el('input',{id:'pg-vale',type:'date',value:iso(new Date())}),
+  boxVale=el('div',{className:'alerta',hidden:true},el('label',{'for':'pg-vale'},'A mudança vale a partir de'),el('p',{className:'dica'},'As cobranças de antes desse dia continuam como estavam. Para corrigir um valor digitado errado, use a data de início do acompanhamento'+(p.desde?' ('+curta(deIso(p.desde))+')':'')+'.'),vale);
+ function lerPg(){var v=valor.value.trim()?Financeiro.centavos(valor.value):0;if(v===null)return null;
+  return{modo:modo.value,valor:v,sessoesMes:Math.max(1,parseInt(qtd.value,10)||4),forma:forma.value,vencimento:Math.min(31,Math.max(1,parseInt(venc.value,10)||10)),cobraFalta:falta.checked}}
+ function verVale(){var n=lerPg();if(n)boxVale.hidden=!Financeiro.mudaCobranca(p.pagamento,n.valor?n:null)}
  modo.onchange=ajustar;ajustar();
  var f=el('form',{},campo('nome','Nome',{required:true,autocomplete:'off'}),
   el('div',{className:'duo'},campo('nascimento','Data de nascimento',{type:'date'}),campo('telefone','Telefone',{type:'tel',autocomplete:'off'})),
@@ -554,16 +560,17 @@ function cadastro(p){
   el('h2',{},'Pagamento'),el('p',{className:'dica'},'Usado só no Financeiro, não aparece no prontuário. Deixe o valor em branco para combinar depois.'),
   el('div',{className:'duo'},el('div',{className:'campo'},el('label',{'for':'pg-modo'},'Como cobra'),modo),el('div',{className:'campo'},rotValor,valor)),
   el('div',{className:'trio'},el('div',{className:'campo'},el('label',{'for':'pg-qtd'},'Sessões por mês'),qtd),el('div',{className:'campo'},el('label',{'for':'pg-forma'},'Forma de pagamento'),forma),boxVenc),
-  boxFalta,erroPg,
+  boxFalta,boxVale,erroPg,
   el('div',{className:'linha'},el('button',{type:'button',onclick:function(){novo?pacientes():paciente(p)}},'Cancelar'),el('button',{className:'forte'},novo?'Cadastrar':'Salvar')));
+ f.addEventListener('input',verVale);f.addEventListener('change',verVale);
  f.onsubmit=function(e){e.preventDefault();
   erroCpf.textContent=erroPg.textContent='';
   var ruim=['cpf','cpfPagador'].find(function(k){return $(k).value.trim()&&!Recibos.cpfValido($(k).value)});
   if(ruim){erroCpf.textContent='Esse CPF não confere. Veja se algum número foi trocado.';$(ruim).focus();return}
-  var v=valor.value.trim()?Financeiro.centavos(valor.value):0;
-  if(v===null){erroPg.textContent='Valor não entendido. Escreva assim: 150 ou 150,00.';valor.focus();return}
-  var dv=Math.min(31,Math.max(1,parseInt(venc.value,10)||10)),dq=Math.max(1,parseInt(qtd.value,10)||4);
-  p.pagamento=v?{modo:modo.value,valor:v,sessoesMes:dq,forma:forma.value,vencimento:dv,cobraFalta:falta.checked}:null;
+  var n=lerPg();
+  if(!n){erroPg.textContent='Valor não entendido. Escreva assim: 150 ou 150,00.';valor.focus();return}
+  if(!boxVale.hidden&&!vale.value){erroPg.textContent='Informe a partir de quando a mudança vale.';vale.focus();return}
+  Financeiro.trocarCombinado(p,n.valor?n:null,vale.value);
   ['nome','nascimento','telefone','emergencia'].forEach(function(k){p[k]=$(k).value.trim()});
   ['cpf','cpfPagador'].forEach(function(k){p[k]=Recibos.formatarCpf($(k).value)});
   if(novo){p.id=novoId();p.desde=iso(new Date());p.ficha=null;p.encerrado=null;D.pacientes.push(p)}

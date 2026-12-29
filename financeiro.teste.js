@@ -91,4 +91,28 @@ a.equal(md[0].entrou, 0);
 a.equal(md[1].entrou, 10000);
 a.deepEqual(F.janela(new Date(2026, 0, 15), 2, 1), ['2025-11', '2025-12', '2026-01', '2026-02']);
 
+// reajuste: o que já foi cobrado não muda
+(function () {
+  var ate = new Date(2027, 1, 28, 23), assert = require('assert');
+  function pg(modo, valor, venc) { return { modo: modo, valor: valor, vencimento: venc || 10, cobraFalta: false }; }
+  function ses(id, a, m, d) { return { id: id, pacienteId: 'x', status: 'marcada', inicio: new Date(a, m, d, 14) }; }
+  function ver(p, ss) { return F.cobrancas([p], ss || [], ate).map(function (c) { return c.id.replace('m:x:', '') + '=' + c.valor; }).join(' '); }
+  var ss = [ses('1', 2026, 11, 10), ses('2', 2027, 0, 5), ses('3', 2027, 1, 5)];
+  var p = { id: 'x', desde: '2026-12-01', pagamento: pg('sessao', 15000) };
+  F.trocarCombinado(p, pg('sessao', 18000), '2027-01-05');
+  assert.equal(ver(p, ss), 's:1=15000 s:2=18000 s:3=18000');
+  F.trocarCombinado(p, pg('sessao', 20000), '2027-02-01');
+  assert.equal(ver(p, ss), 's:1=15000 s:2=18000 s:3=20000');
+  F.trocarCombinado(p, pg('sessao', 19000), '2027-01-01'); // refaz a partir de antes das trocas anteriores
+  assert.equal(ver(p, ss), 's:1=15000 s:2=19000 s:3=19000');
+  F.trocarCombinado(p, pg('sessao', 16000), '2026-12-01'); // correção desde o início
+  assert.equal(ver(p, ss), 's:1=16000 s:2=16000 s:3=16000');
+  F.trocarCombinado(p, pg('mensal', 60000), '2026-12-29'); // passa a mensal: dezembro segue por sessão
+  assert.equal(ver(p, ss), 's:1=16000 2027-01=60000 2027-02=60000');
+  F.trocarCombinado(p, null, '2027-02-01'); // deixou de cobrar
+  assert.equal(ver(p, ss), 's:1=16000 2027-01=60000');
+  p = { id: 'x', desde: '2026-12-01', pagamento: pg('mensal', 50000, 5) };
+  F.trocarCombinado(p, pg('mensal', 55000, 20), '2027-01-10'); // muda valor e vencimento no meio do mês
+  assert.equal(ver(p), '2026-12=50000 2027-01=50000 2027-02=55000');
+})();
 console.log('ok: financeiro passou');

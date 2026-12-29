@@ -2,6 +2,7 @@
    Dinheiro sempre em centavos (número inteiro): 150,00 vira 15000. Assim nunca aparece 0,1 + 0,2 = 0,30000000000000004. */
 (function (raiz) {
   function mesDe(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
+  function isoDe(d) { return mesDe(d) + '-' + String(d.getDate()).padStart(2, '0'); }
   function deIso(t) { return new Date(t + 'T12:00'); }
   function dia0(d) { d = new Date(d); d.setHours(0, 0, 0, 0); return d; }
 
@@ -23,30 +24,52 @@
     return pg.modo === 'mensal' ? pg.valor : pg.valor * (pg.sessoesMes || 0);
   }
 
+  /* Combinado que valia num dia. p.pagamento é o atual; p.pagamentosAntigos guarda os anteriores,
+     em ordem, cada um com 'ate' = primeiro dia em que deixou de valer. */
+  function combinadoEm(p, dia) {
+    return (p.pagamentosAntigos || []).find(function (a) { return dia < a.ate; }) || p.pagamento;
+  }
+
+  /* Troca o combinado a partir de um dia, sem mexer no que veio antes. Só guarda histórico se a mudança
+     afeta cobrança. Do início do acompanhamento (ou antes) = correção: vale para tudo. */
+  function mudaCobranca(a, b) {
+    return !!a && (!b || ['modo', 'valor', 'vencimento', 'cobraFalta'].some(function (k) { return a[k] !== b[k]; }));
+  }
+  function trocarCombinado(p, novo, desde) {
+    if (mudaCobranca(p.pagamento, novo)) {
+      var antes = (p.pagamentosAntigos || []).filter(function (a) { return a.ate < desde; }), valia = combinadoEm(p, desde);
+      p.pagamentosAntigos = desde <= p.desde ? [] : antes.concat(Object.assign({}, valia, { ate: desde }));
+    }
+    p.pagamento = novo;
+  }
+
   /* Tudo o que os pacientes devem, até a data 'ate' (inclusive o futuro, como previsão).
+     Cada cobrança usa o combinado que valia no dia dela, então reajuste não muda o passado.
      Por sessão: cada sessão marcada/realizada; falta só se o combinado cobra falta; desmarcada nunca.
      Mensal: uma cobrança por mês, do mês de início ao mês do encerramento, no dia de vencimento. */
   function cobrancas(pacientes, sessoes, ate) {
     var lista = [];
+    function mensal(g) { return g && g.valor && g.modo === 'mensal'; }
     pacientes.forEach(function (p) {
-      var pg = p.pagamento;
-      if (!pg || !pg.valor) return;
-      if (pg.modo === 'mensal') {
-        var fim = p.encerrado ? deIso(p.encerrado.data) : ate, m = deIso(p.desde);
-        m = new Date(m.getFullYear(), m.getMonth(), 1);
-        while (mesDe(m) <= mesDe(fim)) {
-          var ultimo = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate(),
-            vence = new Date(m.getFullYear(), m.getMonth(), Math.min(pg.vencimento || 10, ultimo));
-          if (vence <= ate) lista.push({ id: 'm:' + p.id + ':' + mesDe(m), pacienteId: p.id, vence: vence, valor: pg.valor, descricao: 'Mensalidade ' + mesDe(m).split('-').reverse().join('/') });
-          m.setMonth(m.getMonth() + 1);
-        }
-      } else {
-        sessoes.forEach(function (s) {
-          if (s.pacienteId !== p.id || s.status === 'desmarcada' || s.inicio > ate) return;
-          if (s.status === 'falta' && !pg.cobraFalta) return;
-          lista.push({ id: 's:' + s.id, pacienteId: p.id, vence: dia0(s.inicio), valor: pg.valor, descricao: (s.status === 'falta' ? 'Falta ' : 'Sessão ') + s.inicio.toLocaleDateString('pt-BR') });
-        });
+      var fim = p.encerrado ? deIso(p.encerrado.data) : ate, m = deIso(p.desde);
+      m = new Date(m.getFullYear(), m.getMonth(), 1);
+      for (; mesDe(m) <= mesDe(fim); m.setMonth(m.getMonth() + 1)) {
+        var ultimo = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate();
+        var venceEm = function (g) { return new Date(m.getFullYear(), m.getMonth(), Math.min(g.vencimento || 10, ultimo)); };
+        // no mês da troca, vale o combinado do dia do vencimento: nunca duas mensalidades no mesmo mês
+        var g = combinadoEm(p, isoDe(m));
+        if (!mensal(g)) g = combinadoEm(p, mesDe(m) + '-' + ultimo);
+        if (mensal(g)) g = combinadoEm(p, isoDe(venceEm(g)));
+        if (!mensal(g)) continue;
+        var vence = venceEm(g);
+        if (vence <= ate) lista.push({ id: 'm:' + p.id + ':' + mesDe(m), pacienteId: p.id, vence: vence, valor: g.valor, descricao: 'Mensalidade ' + mesDe(m).split('-').reverse().join('/') });
       }
+      sessoes.forEach(function (s) {
+        if (s.pacienteId !== p.id || s.status === 'desmarcada' || s.inicio > ate) return;
+        var pg = combinadoEm(p, isoDe(s.inicio));
+        if (!pg || !pg.valor || pg.modo === 'mensal' || (s.status === 'falta' && !pg.cobraFalta)) return;
+        lista.push({ id: 's:' + s.id, pacienteId: p.id, vence: dia0(s.inicio), valor: pg.valor, descricao: (s.status === 'falta' ? 'Falta ' : 'Sessão ') + s.inicio.toLocaleDateString('pt-BR') });
+      });
     });
     return lista.sort(function (a, b) { return a.vence - b.vence; });
   }
@@ -97,6 +120,6 @@
     return l;
   }
 
-  var api = { centavos: centavos, reais: reais, esperadoMes: esperadoMes, cobrancas: cobrancas, situacao: situacao, pago: pago, descontado: descontado, restante: restante, problemaBaixa: problemaBaixa, meses: meses, janela: janela, mesDe: mesDe };
+  var api = { centavos: centavos, reais: reais, esperadoMes: esperadoMes, mudaCobranca: mudaCobranca, trocarCombinado: trocarCombinado, cobrancas: cobrancas, situacao: situacao, pago: pago, descontado: descontado, restante: restante, problemaBaixa: problemaBaixa, meses: meses, janela: janela, mesDe: mesDe };
   if (typeof module !== 'undefined') module.exports = api; else raiz.Financeiro = api;
 })(this);
