@@ -1,7 +1,7 @@
 /* Faz o app abrir sem internet. Rede primeiro: com internet sempre pega a versão nova; sem internet usa a última guardada.
    Os dados da Kelly nunca passam por aqui: ficam no IndexedDB, cifrados. */
 var CACHE = 'consultorio';
-var ARQUIVOS = ['./', 'index.html', 'regras.js', 'cofre.js', 'planilha.js', 'financeiro.js', 'recibos.js', 'manifest.json',
+var ARQUIVOS = ['./', 'index.html', 'regras.js', 'cofre.js', 'planilha.js', 'financeiro.js', 'recibos.js', 'mensagens.js', 'manifest.json',
   'icone-192.png', 'icone-512.png', 'fontes/manrope-latin.woff2', 'fontes/manrope-latin-ext.woff2'];
 
 self.addEventListener('install', function (e) {

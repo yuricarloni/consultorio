@@ -201,6 +201,7 @@ main>*,main.tres>*>*{animation:sobe .6s cubic-bezier(.16,1,.3,1)}
 <script src="planilha.js"></script>
 <script src="financeiro.js"></script>
 <script src="recibos.js"></script>
+<script src="mensagens.js"></script>
 <script>
 (function(){
 var TECNICAS=['Psicoeducação','Registro de pensamentos','Reestruturação cognitiva','Ativação comportamental','Exposição gradual','Resolução de problemas','Relaxamento e respiração','Prevenção de recaída'];
@@ -387,13 +388,42 @@ function item(s,comData){
  function b(txt,fn,forte){acoes.append(el('button',{className:forte?'forte':'',onclick:fn},txt))}
  if(sit==='pendente'){b(s.rascunho?'Continuar registro':'Escrever registro',function(){escrever(s)},true);b('Faltou',function(){mudar(s,'falta','Falta registrada: '+nomeDe(s)+'.')})}
  if(sit==='registrada')b('Ver registro',function(){ver(s)});
- if(sit==='futura'){b('Remarcar',function(){abrirMarcar(s)});b('Desmarcar',function(){if(confirm('Desmarcar a sessão de '+nomeDe(s)+' em '+data(s.inicio)+'?'))mudar(s,'desmarcada','Sessão desmarcada.')})}
+ if(sit==='futura'){if(s.inicio>new Date())b('Lembrar',function(){lembrar(s)});b('Remarcar',function(){abrirMarcar(s)});b('Desmarcar',function(){if(confirm('Desmarcar a sessão de '+nomeDe(s)+' em '+data(s.inicio)+'?'))mudar(s,'desmarcada','Sessão desmarcada.')})}
  if(sit==='falta'||sit==='desmarcada')b('Desfazer',function(){var c=Regras.conflito(s,D.sessoes);
   if(c){alert('Esse horário já foi ocupado por '+nomeDe(c)+'. Remarque essa outra sessão antes.');return}mudar(s,'marcada','Desfeito.')});
  var p=pac(s.pacienteId);
  return el('li',{className:sit==='desmarcada'?'apagada':''},el('span',{className:'hora'},hora(s.inicio)),
-  el('span',{className:'quem'},p?el('button',{className:'nome',onclick:function(){paciente(p)}},p.nome):nomeDe(s),el('small',{},(comData?data(s.inicio)+' · ':'')+ROTULO[sit]+(s.rascunho&&sit==='pendente'?' (rascunho começado)':''))),acoes);
+  el('span',{className:'quem'},p?el('button',{className:'nome',onclick:function(){paciente(p)}},p.nome):nomeDe(s),el('small',{},(comData?data(s.inicio)+' · ':'')+ROTULO[sit]+(s.rascunho&&sit==='pendente'?' (rascunho começado)':'')+(sit==='futura'?avisado(s.lembrete):''))),acoes);
 }
+
+/* ---------- WhatsApp: o app monta o texto e abre a conversa, quem envia é ela (textos em mensagens.js) ---------- */
+// o app não tem como saber se foi enviada, só que a conversa foi aberta
+function avisado(em){return em?' · WhatsApp aberto em '+curta(deIso(em)).slice(0,5):''}
+function abrirWhats(p,titulo,montar,pedePix,aoAbrir){
+ var ps=D.psicologa,tel=el('input',{id:'w-tel',type:'tel',autocomplete:'off',required:true,placeholder:'(11) 91234-5678',value:p.telefone||''}),
+  pix=el('input',{id:'w-pix',autocomplete:'off',value:ps.pix||''}),
+  txt=el('textarea',{id:'w-txt',rows:9,required:true,value:montar(ps.pix||'')}),erro=el('p',{className:'erro',role:'alert'}),mexeu=false;
+ txt.oninput=function(){mexeu=true};tel.oninput=function(){erro.textContent=''};
+ pix.oninput=function(){if(!mexeu)txt.value=montar(pix.value.trim())}; // não apaga o que ela já editou
+ var d=el('dialog',{'aria-labelledby':'w-t'}),f=el('form',{},el('h2',{id:'w-t'},titulo),
+  el('div',{className:'campo'},el('label',{'for':'w-tel'},'WhatsApp de '+p.nome),el('p',{className:'dica'},'Com DDD. Se você mudar aqui, muda no cadastro.'),tel),
+  pedePix?el('div',{className:'campo'},el('label',{'for':'w-pix'},'Sua chave Pix'),el('p',{className:'dica'},'Opcional. Fica guardada para as próximas cobranças.'),pix):null,
+  el('div',{className:'campo'},el('label',{'for':'w-txt'},'Mensagem'),el('p',{className:'dica'},'Pode mudar o texto. Nada é enviado antes de você tocar em enviar no WhatsApp.'),txt),
+  erro,el('div',{className:'linha'},el('button',{type:'button',onclick:function(){d.close()}},'Cancelar'),el('button',{className:'forte'},'Abrir WhatsApp')));
+ f.onsubmit=function(e){e.preventDefault();
+  var url=Mensagens.link(tel.value,txt.value);
+  if(!url){erro.textContent='Esse telefone não parece completo. Escreva com DDD, assim: (11) 91234-5678.';tel.focus();return}
+  window.open(url,'_blank','noopener');
+  p.telefone=tel.value.trim();if(pedePix)ps.pix=pix.value.trim();
+  aoAbrir(iso(new Date()));salvar();d.close();refazer('Conversa aberta no WhatsApp. Confira e envie por lá.')};
+ d.addEventListener('close',function(){d.remove()});
+ d.append(f);document.body.append(d);d.showModal();
+}
+function lembrar(s){var p=pac(s.pacienteId);if(!p)return;
+ abrirWhats(p,'Lembrar '+p.nome,function(){return Mensagens.lembrete(p.nome,D.psicologa.nome,s.inicio,new Date())},false,function(hoje){s.lembrete=hoje})}
+function cobrar(p,cs){var F=Financeiro,R=D.recebimentos;
+ abrirWhats(p,'Cobrar '+p.nome,function(pix){return Mensagens.cobranca(p.nome,D.psicologa.nome,cs.map(function(c){return{descricao:c.descricao,valor:F.reais(F.restante(c,R))}}),
+  F.reais(cs.reduce(function(t,c){return t+F.restante(c,R)},0)),pix)},true,function(hoje){p.cobrado=p.cobrado||{};cs.forEach(function(c){p.cobrado[c.id]=hoje})})}
 
 /* ---------- Início: pendências e agenda ---------- */
 var escolhido=dia0(new Date());
@@ -418,6 +448,11 @@ function inicio(recado){
   pend.forEach(function(s){u.append(item(s,true))});
   semFicha.forEach(function(p){u.append(el('li',{},el('span',{className:'quem'},el('button',{className:'nome',onclick:function(){paciente(p)}},p.nome),el('small',{},p.fichaRascunho?'Ficha inicial começada':'Falta a ficha inicial')),el('span',{className:'acoes'},el('button',{className:'forte',onclick:function(){ficha(p)}},'Preencher ficha'))))});
   lado.append(u)}
+ var lem=Mensagens.paraLembrar(D.sessoes,agora);
+ if(lem.length)lado.prepend(el('h2',{},'Lembretes de '+(+dia0(lem[0].inicio)===+mais(hoje,1)?'amanhã':data(lem[0].inicio,{weekday:'long'}))),
+  el('ul',{style:'margin:14px 0 32px'},lem.map(function(s){return el('li',{},el('span',{className:'hora'},hora(s.inicio)),
+   el('span',{className:'quem'},nomeDe(s),el('small',{},s.lembrete?avisado(s.lembrete).slice(3):'Ainda sem lembrete')),
+   pac(s.pacienteId)?el('span',{className:'acoes'},el('button',{className:s.lembrete?'':'forte',onclick:function(){lembrar(s)}},s.lembrete?'Lembrar de novo':'Lembrar')):null)})));
  var dias=D.ultimaCopia?Math.round((hoje-dia0(deIso(D.ultimaCopia)))/864e5):null;
  if(pastaGuardada&&!pasta)lado.append(el('div',{className:'alerta'},el('p',{},'A pasta do consultório está desligada: as mudanças não estão indo para os arquivos.'),el('button',{onclick:religarPasta},'Religar pasta')));
  else if(!pasta&&(dias===null||dias>=COPIA_DIAS))lado.append(el('div',{className:'alerta'},el('p',{},'Os dados ainda não estão sendo gravados numa pasta do computador.'),
@@ -465,7 +500,7 @@ function soltar(s,q){
  var c=Regras.conflito({id:s.id,inicio:q,minutos:s.minutos},D.sessoes);
  if(c)return refazer('Esse horário bate com '+nomeDe(c)+' às '+hora(c.inicio)+'. Nada mudou.');
  if(!confirm('Remarcar '+nomeDe(s)+' para '+data(q)+', às '+hora(q)+'?'))return refazer();
- s.inicio=q;salvar();
+ s.inicio=q;delete s.lembrete;salvar();
  refazer('Sessão de '+nomeDe(s)+' remarcada para '+data(q)+', às '+hora(q)+'.');
 }
 // uma coluna de dia: sessões posicionadas pela hora; clicar num espaço vazio marca naquele horário
@@ -728,10 +763,13 @@ function financeiro(recado){
  // a receber: atrasadas de qualquer mês + abertas deste mês
  function linhaCob(c){var p=pac(c.pacienteId),s=sit(c),pg=p&&p.pagamento;
   return el('li',{},el('span',{className:'hora'},curta(c.vence).slice(0,5)),
-   el('span',{className:'quem'},p?el('button',{className:'nome',onclick:function(){paciente(p)}},p.nome):'(paciente removido)',el('small',{},c.descricao+(s==='atrasado'?' · em atraso':'')+(pg?' · '+pg.forma:'')
+   el('span',{className:'quem'},p?el('button',{className:'nome',onclick:function(){paciente(p)}},p.nome):'(paciente removido)',el('small',{},c.descricao+(s==='atrasado'?' · em atraso':'')+avisado(p&&p.cobrado&&p.cobrado[c.id])+(pg?' · '+pg.forma:'')
     +(F.restante(c,R)<c.valor?' · já recebido '+F.reais(F.pago(c,R))+(F.descontado(c,R)?', desconto '+F.reais(F.descontado(c,R)):'')+' de '+F.reais(c.valor):''))),
    el('span',{className:'valor'+(s==='atrasado'?' neg':'')},F.reais(F.restante(c,R))),
-   el('span',{className:'acoes'},el('button',{className:'forte',onclick:function(){abrirBaixa(c)}},'Receber')))}
+   el('span',{className:'acoes'},
+    // em atraso: uma mensagem só com tudo o que a pessoa deve, em vez de uma por sessão
+    p?el('button',{'aria-label':'Cobrar '+p.nome+' por WhatsApp',onclick:function(){cobrar(p,s==='atrasado'?atrasadas.filter(function(x){return x.pacienteId===p.id}):[c])}},'Cobrar'):null,
+    el('button',{className:'forte',onclick:function(){abrirBaixa(c)}},'Receber')))}
  var abertas=cobs.filter(function(c){return F.mesDe(c.vence)===mes&&sit(c)==='aberto'}),
   receber=atrasadas.concat(abertas);
  tela.append(el('h2',{},'A receber'),receber.length?el('ul',{},receber.map(linhaCob)):el('p',{className:'leve'},'Nada em aberto neste mês.'));
@@ -943,7 +981,7 @@ $('form-nova').onsubmit=function(e){
  function ocupado(c){$('n-erro').textContent='Já existe '+nomeDe(c)+' em '+data(c.inicio,{day:'numeric',month:'long'})+', às '+hora(c.inicio)+'. Escolha outro horário.'}
  if(remarcando){
   if((c=Regras.conflito({id:remarcando.id,inicio:ini,minutos:remarcando.minutos},D.sessoes)))return ocupado(c);
-  remarcando.inicio=ini;salvar();dlg.close();escolhido=dia0(ini);refazer('Sessão de '+nomeDe(remarcando)+' remarcada para '+data(ini)+', '+hora(ini)+'.');return;
+  remarcando.inicio=ini;delete remarcando.lembrete;salvar();dlg.close();escolhido=dia0(ini);refazer('Sessão de '+nomeDe(remarcando)+' remarcada para '+data(ini)+', '+hora(ini)+'.');return;
  }
  var novas=Regras.repetir({pacienteId:$('n-quem').value,inicio:ini,minutos:MIN},$('n-rep').checked?8:1);
  for(var i=0;i<novas.length;i++)if((c=Regras.conflito(novas[i],D.sessoes)))return ocupado(c);
